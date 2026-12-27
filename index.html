@@ -38,7 +38,7 @@
 {
 	// 엔진과 게임 데이터는 압축한 뒤 base64 텍스트로 바꿔 .js 파일로 올려 두었습니다.
 	// Godot이 index.wasm, index.pck를 요청하면 그 파일을 대신 받아서 원래 바이트로 되돌려 줍니다.
-	const PACKED = {"index.wasm": {"file": "index-wasm.data.js", "size": 12316675, "type": "application/wasm"}, "index.pck": {"file": "index-pck.data.js", "size": 35452507, "type": "application/octet-stream"}};
+	const PACKED = {"index.wasm": {"files": ["index-wasm.data.js"], "size": 12316675, "type": "application/wasm"}, "index.pck": {"files": ["index-pck.data.js", "index-pck.data.2.js"], "size": 35452630, "type": "application/octet-stream"}};
 	const TOTAL = Object.values(PACKED).reduce((a, b) => a + b.size, 0);
 	const got = {};
 	const realFetch = window.fetch.bind(window);
@@ -65,28 +65,33 @@
 		if (!entry) {
 			return realFetch(input, init);
 		}
-		return realFetch(entry.file).then(async (res) => {
-			if (!res.ok) {
-				return res;
-			}
-			const reader = res.body.getReader();
-			const chunks = [];
+		// 큰 파일은 여러 조각으로 나뉘어 있습니다. 조각을 차례로 받아서 이어 붙입니다.
+		return (async () => {
+			const parts = [];
 			got[name] = 0;
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				chunks.push(value);
-				got[name] += value.length;
-				const sum = Object.values(got).reduce((a, b) => a + b, 0);
-				show('게임 데이터 받는 중 ' + (sum / 1048576).toFixed(1) + ' / ' + (TOTAL / 1048576).toFixed(1) + ' MB');
+			for (const file of entry.files) {
+				const res = await realFetch(file);
+				if (!res.ok) {
+					return res;
+				}
+				const reader = res.body.getReader();
+				const chunks = [];
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					chunks.push(value);
+					got[name] += value.length;
+					const sum = Object.values(got).reduce((a, b) => a + b, 0);
+					show('게임 데이터 받는 중 ' + (sum / 1048576).toFixed(1) + ' / ' + (TOTAL / 1048576).toFixed(1) + ' MB');
+				}
+				const text = await new Blob(chunks).text();
+				parts.push(fromBase64(text.slice(text.indexOf('"') + 1, text.lastIndexOf('"'))));
 			}
 			show('게임 준비 중');
-			const text = await new Blob(chunks).text();
-			const b64 = text.slice(text.indexOf('"') + 1, text.lastIndexOf('"'));
-			const body = new Blob([fromBase64(b64)]).stream().pipeThrough(new DecompressionStream('gzip'));
+			const body = new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'));
 			setTimeout(() => document.getElementById('dl')?.remove(), 300);
 			return new Response(body, { status: 200, headers: { 'Content-Type': entry.type } });
-		});
+		})();
 	};
 }
 </script>
