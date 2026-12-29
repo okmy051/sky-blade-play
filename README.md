@@ -4,3 +4,5 @@
 
 - 주소: https://okmy051.github.io/sky-blade-play/
 - 아이폰 Safari에서 위 주소를 열고, 공유 버튼에서 [홈 화면에 추가]를 누릅니다. 홈 화면 아이콘으로 열면 주소창 없이 화면 전체를 씁니다.
+
+`server/`는 둘이 함께 하기(같이 하기)에 쓰는 중계 서버입니다. 올리는 방법은 [server/README.md](server/README.md)에 있습니다.

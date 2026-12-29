@@ -1,0 +1,24 @@
+{
+  "name": "sky-blade-coop",
+  "version": "1.0.0",
+  "description": "Sky Blade 같이 하기(둘이 함께 하기) 중계 서버. Cloudflare Worker + Durable Object",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ALLOWED_ORIGINS": {
+        "description": "게임 페이지의 주소입니다(예: `https://okmy051.github.io`). 쉼표로 여럿 적을 수 있고, 이 주소에서 연 게임만 이 서버에 이어집니다."
+      },
+      "ROOMS": {
+        "description": "같이 하기 방(방 하나에 하나). 그대로 두면 됩니다."
+      }
+    }
+  }
+}

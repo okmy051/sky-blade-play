@@ -1,0 +1,18 @@
+// Sky Blade 같이 하기 중계 서버의 Cloudflare 설정입니다. 쓰는 법은 README.md에 있습니다.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sky-blade-coop",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": {
+    // 게임 페이지의 주소(쉼표로 여럿). 이 주소에서 온 브라우저 연결만 받습니다. 비워 두면 모든 주소를 받습니다.
+    "ALLOWED_ORIGINS": "https://okmy051.github.io"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // 무료 요금제에서 쓸 수 있는 SQLite 방식 Durable Object
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
