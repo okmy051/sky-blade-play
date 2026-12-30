@@ -71,7 +71,7 @@
 {
 	// 엔진과 게임 데이터는 압축한 뒤 base64 텍스트로 바꿔 .js 파일로 올려 두었습니다.
 	// Godot이 index.wasm, index.pck를 요청하면 그 파일을 대신 받아서 원래 바이트로 되돌려 줍니다.
-	const PACKED = {"index.wasm": {"files": ["index-wasm.data.js"], "size": 12316675, "type": "application/wasm"}, "index.pck": {"files": ["index-pck.data.js", "index-pck.data.2.js"], "size": 36143542, "type": "application/octet-stream"}};
+	const PACKED = {"index.wasm": {"files": ["index-wasm.data.js"], "size": 12316675, "type": "application/wasm"}, "index.pck": {"files": ["index-pck.data.js", "index-pck.data.2.js"], "size": 36156698, "type": "application/octet-stream"}};
 	const TOTAL = Object.values(PACKED).reduce((a, b) => a + b.size, 0);
 	const got = {};
 	const realFetch = window.fetch.bind(window);
@@ -249,7 +249,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":28749996,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":28760104,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
