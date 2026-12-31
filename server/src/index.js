@@ -11,6 +11,9 @@
 // - 글 {"t":"time","c":<보낸 사람의 ms>} → {"t":"time","c":..,"s":<서버 ms>}(시각 맞추기). 다른 글은 버립니다.
 // - 바이너리는 내용을 보지 않고 상대에게 그대로 넘깁니다. 한 개 64,000바이트까지, 1초에 평균 30개(한꺼번에 60개)까지.
 // - 허용한 주소(ALLOWED_ORIGINS, 게임 페이지)에서 온 브라우저 연결만 받습니다.
+// - 글 {"t":"ice"} → {"t":"ice","servers":[...],"why":"ok"|"none"|"error"}: 두 휴대폰을 바로 잇지 못할 때 쓰는 빠른 중계(Cloudflare Realtime TURN)의
+//   12시간짜리 자격. Worker 비밀값 TURN_KEY_ID와 TURN_KEY_API_TOKEN이 둘 다 있을 때만 만들고, 없으면 servers가 빈 채로 답합니다("none").
+//   방에 들어와 있는 연결(허용한 주소에서 온)에만 답하고, 한 연결에 1분에 한 번만 답합니다. 비밀값은 게임에 보내지 않습니다.
 import { DurableObject } from "cloudflare:workers";
 
 const CODE_CHARS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -22,6 +25,11 @@ const ROOM_DAYS = 30;
 const DAY_MS = 86400000;
 // 방을 둘 곳(한국에서 가까운 곳). 처음 만들 때만 쓰입니다.
 const LOCATION = "apac-ne";
+// 빠른 중계(TURN) 자격이 쓰이는 시간(초)과, 같은 방에서 만든 자격을 다시 내주는 동안(ms, 끝나기 1시간 전까지)
+const ICE_TTL = 43200;
+const ICE_REUSE_MS = (ICE_TTL - 3600) * 1000;
+const ICE_ASK_GAP_MS = 60000;
+const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/";
 
 const isCode = (s) => typeof s === "string" && s.length === CODE_LEN && [...s].every((c) => CODE_CHARS.includes(c));
 const isId = (s) => typeof s === "string" && s.length >= 8 && s.length <= 32 && [...s].every((c) => CODE_CHARS.includes(c));
@@ -39,6 +47,31 @@ function allowedOrigins(env) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+// Cloudflare가 준 iceServers에서 모양이 맞는 것만 남깁니다(주소는 stun:, turn:, turns:로 시작하는 글만).
+function cleanIce(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const it of list.slice(0, 4)) {
+    if (!it || typeof it !== "object") continue;
+    const urls = (Array.isArray(it.urls) ? it.urls : [it.urls])
+      .filter((u) => typeof u === "string" && u.length <= 256 && /^(stun|turn|turns):/.test(u))
+      .slice(0, 10);
+    if (urls.length === 0) continue;
+    const entry = { urls };
+    if (typeof it.username === "string" && it.username.length <= 512) entry.username = it.username;
+    if (typeof it.credential === "string" && it.credential.length <= 512) entry.credential = it.credential;
+    out.push(entry);
+  }
+  return out;
+}
+
+// 자격을 만드는 주소. 시험할 때(wrangler dev)만 TURN_API_URL로 이 컴퓨터의 흉내 서버를 쓸 수 있습니다.
+function turnApi(env) {
+  const test = String(env.TURN_API_URL || "");
+  if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(test)) return test;
+  return TURN_API;
 }
 
 // WebSocket을 받은 뒤 까닭을 알려 주고 닫습니다(브라우저는 연결 전의 HTTP 오류 내용을 게임에 주지 않으므로).
@@ -92,6 +125,8 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.buckets = new Map(); // 연결 → { tokens, last } (절전에서 깨어나면 새로 시작해도 괜찮음)
+    this.iceAsked = new Map(); // 연결 → 마지막으로 빠른 중계 자격을 물은 때
+    this.ice = null; // { servers, until }: 이 방에서 만든 자격(절전에서 깨어나면 새로 만듦)
   }
 
   async fetch(request) {
@@ -168,6 +203,7 @@ export class Room extends DurableObject {
       let msg;
       try { msg = JSON.parse(message); } catch { return; }
       if (msg && msg.t === "time" && typeof msg.c === "number") this.sendJson(ws, { t: "time", c: msg.c, s: Date.now() });
+      else if (msg && msg.t === "ice") await this.sendIce(ws);
       return;
     }
     if (message.byteLength > MAX_MESSAGE) {
@@ -181,6 +217,33 @@ export class Room extends DurableObject {
     }
   }
 
+  // 빠른 중계(TURN) 자격을 알려 줍니다. 비밀값이 없거나 만들지 못하면 servers가 빈 채로 답합니다(게임은 STUN만 씀).
+  async sendIce(ws) {
+    const now = Date.now();
+    if (now - (this.iceAsked.get(ws) || 0) < ICE_ASK_GAP_MS) return;
+    this.iceAsked.set(ws, now);
+    const id = this.env.TURN_KEY_ID;
+    const token = this.env.TURN_KEY_API_TOKEN;
+    if (!id || !token) return this.sendJson(ws, { t: "ice", servers: [], why: "none" });
+    if (!this.ice || now >= this.ice.until) {
+      this.ice = null;
+      try {
+        const res = await fetch(turnApi(this.env) + encodeURIComponent(id) + "/credentials/generate-ice-servers", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ttl: ICE_TTL }),
+          signal: AbortSignal.timeout(5000),
+        });
+        const data = res.ok ? await res.json() : null;
+        const servers = cleanIce(data && data.iceServers);
+        if (servers.length > 0) this.ice = { servers, until: now + ICE_REUSE_MS };
+      } catch {}
+    }
+    if (this.info(ws).gone || ws.readyState !== WebSocket.OPEN) return;
+    if (!this.ice) return this.sendJson(ws, { t: "ice", servers: [], why: "error" });
+    this.sendJson(ws, { t: "ice", servers: this.ice.servers, why: "ok" });
+  }
+
   async webSocketClose(ws, code, reason) {
     this.left(ws);
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason); } catch {}
@@ -192,6 +255,7 @@ export class Room extends DurableObject {
 
   left(ws) {
     this.buckets.delete(ws);
+    this.iceAsked.delete(ws);
     const info = this.info(ws);
     if (info.gone) return; // 바꿔 끼운 옛 연결: 남은 사람에게는 이미 알렸습니다.
     try { ws.serializeAttachment({ ...info, gone: true }); } catch {}
