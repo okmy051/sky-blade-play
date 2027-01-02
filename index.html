@@ -18,6 +18,8 @@
 #rotate button{min-height:44px;padding:0 22px;border:0;border-radius:22px;background:#fff;color:#2a5ea8;font:600 16px -apple-system,"Apple SD Gothic Neo",sans-serif}
 #rotate button:focus-visible{outline:3px solid #ffd84a;outline-offset:3px}
 @media (orientation:portrait){#rotate.on{display:flex}}
+#gap{position:fixed;left:50%;top:30%;z-index:5;transform:translateX(-50%);display:none;max-width:min(78vw,460px);min-height:44px;padding:10px 20px;border:1px solid rgba(255,255,255,.28);border-radius:14px;background:rgba(36,48,79,.94);color:#fff;font:600 15px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;text-align:center;word-break:keep-all}
+#gap.on{display:block}
 #dl{position:fixed;left:0;right:0;bottom:calc(16% + env(safe-area-inset-bottom,0px));z-index:2;color:#ddd;font:14px -apple-system,"Apple SD Gothic Neo",sans-serif;text-align:center}
 </style>
 <script>
@@ -71,7 +73,7 @@
 {
 	// 엔진과 게임 데이터는 압축한 뒤 base64 텍스트로 바꿔 .js 파일로 올려 두었습니다.
 	// Godot이 index.wasm, index.pck를 요청하면 그 파일을 대신 받아서 원래 바이트로 되돌려 줍니다.
-	const PACKED = {"index.wasm": {"files": ["index-wasm.data.js"], "size": 12316675, "type": "application/wasm"}, "index.pck": {"files": ["index-pck.data.js", "index-pck.data.2.js"], "size": 37498542, "type": "application/octet-stream"}};
+	const PACKED = {"index.wasm": {"files": ["index-wasm.data.js"], "size": 12316675, "type": "application/wasm"}, "index.pck": {"files": ["index-pck.data.js", "index-pck.data.2.js"], "size": 38105470, "type": "application/octet-stream"}};
 	const TOTAL = Object.values(PACKED).reduce((a, b) => a + b.size, 0);
 	const got = {};
 	const realFetch = window.fetch.bind(window);
@@ -225,11 +227,32 @@ body {
 	<div>휴대폰을 가로로 돌려서 플레이하세요</div>
 	<button type="button" id="rotate-skip">이대로 계속하기</button>
 </div>
+<button type="button" id="gap">화면 아래가 비어 있으면 휴대폰을 세로로 세웠다가<br>다시 가로로 눕혀 주세요. 화면이 꽉 찹니다.</button>
 <script>
 {
 	document.getElementById('rotate-skip').addEventListener('click', () => {
 		document.getElementById('rotate').classList.remove('on');
 	});
+}
+{
+	// 홈 화면에서 연 게임의 아래가 비었는지 봅니다(iOS의 오류). 페이지에서 고칠 수 없어서 푸는 방법만 알려 줍니다.
+	// 한 번 켤 때 한 번만, 12초 동안 보입니다. 누르거나 화면이 꽉 차면 바로 사라집니다.
+	const note = document.getElementById('gap');
+	const short = () => {
+		const w = window.innerWidth, h = window.innerHeight;
+		const gap = Math.min(screen.width, screen.height) - h;
+		return w > h && gap >= 40 && gap <= 90;  // 비는 높이는 아이폰마다 위쪽 여백과 같음(47~62)
+	};
+	let seen = 0;  // 이어서 비어 있던 횟수(화면을 돌리는 도중의 값은 버림)
+	let left = 12;
+	const timer = navigator.standalone ? setInterval(() => {
+		seen = short() ? seen + 1 : 0;
+		const on = seen >= 3 && left > 0;
+		note.classList.toggle('on', on);
+		if (on) left -= 1;
+		if (left <= 0) { note.classList.remove('on'); clearInterval(timer); }
+	}, 1000) : 0;
+	note.addEventListener('click', () => { left = 0; note.classList.remove('on'); });
 }
 </script>
 
@@ -249,7 +272,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29791468,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":30279352,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
